@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PNF & ADL ACTIVE E-LEARNING - ห้องเรียนออนไลน์ครูแก้ว</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;600;800&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { prompt: ['Prompt', 'sans-serif'] }
+                }
+            }
+        }
+    </script>
+
+    <!-- MediaPipe Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+
+    <style>
+        body { font-family: 'Prompt', sans-serif; overflow: hidden; background-color: #f0fdf4; touch-action: manipulation; }
+        .screen { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
+        .screen.active { display: flex; flex-direction: column; }
+        
+        /* Game overlay */
+        #video-container { position: relative; width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; background: #000; overflow: hidden; }
+        #webcam { position: absolute; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+        #output_canvas { position: absolute; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); z-index: 10; pointer-events: none; }
+        
+        .hud-layer { position: absolute; z-index: 20; inset: 0; pointer-events: none; padding: 1rem; display: flex; flex-direction: column; justify-content: space-between; }
+        .glass-panel { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(5px); border-radius: 1rem; border: 3px solid white; box-shadow: 0 8px 20px rgba(0,0,0,0.15); pointer-events: auto; }
+        
+        .btn-bounce { transition: transform 0.1s; }
+        .btn-bounce:active { transform: scale(0.95); }
+
+        /* Effects */
+        .effect-text { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 3.5rem; font-weight: 800; color: #4ade80; text-shadow: 0 0 15px white, 0 0 5px black; opacity: 0; pointer-events: none; z-index: 30; transition: all 0.3s ease-out; text-align: center; width: 100%; line-height: 1.2; }
+        .effect-active { opacity: 1; transform: translate(-50%, -60%) scale(1.1); }
+        .effect-bad { color: #ef4444 !important; }
+
+        /* Floating points */
+        .floating-pts { position: absolute; font-size: 2rem; font-weight: bold; pointer-events: none; z-index: 25; animation: floatUp 1s forwards; text-shadow: 0 0 5px white; }
+        @keyframes floatUp { 0% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-50px); } }
+    </style>
+</head>
+<body class="text-gray-800">
+
+    <div id="app" class="relative w-full h-screen">
+
+        <!-- ==================== MAIN MENU ==================== -->
+        <div id="screen-menu" class="screen active bg-green-50 items-center justify-center p-4">
+            <div class="glass-panel p-8 md:p-12 text-center max-w-3xl w-full flex flex-col items-center gap-6 border-b-8 border-b-green-500">
+                <div class="bg-blue-600 text-white px-4 py-1 rounded-full font-bold text-sm mb-[-10px] shadow-sm z-10">🏃 AI Sport & Life Skills</div>
+                <h1 class="text-4xl md:text-5xl font-extrabold text-green-700 tracking-tight leading-tight">
+                    PNF ACTIVE <span class="text-blue-600">& ADL</span><br>E-LEARNING
+                </h1>
+                <p class="text-lg font-medium text-gray-600">ห้องเรียนออนไลน์ครูแก้ว - พลศึกษา & กิจวัตรประจำวัน</p>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 w-full mt-4">
+                    <button onclick="startGame('pnf')" class="btn-bounce bg-red-500 hover:bg-red-600 text-white font-bold py-4 rounded-2xl text-2xl shadow-[0_6px_0_#b91c1c] border-2 border-white flex flex-col items-center">
+                        <span>▶️ เริ่มเกม PNF (4 ท่า)</span>
+                        <span class="text-sm font-normal text-red-100">ยืดเหยียดร่างกาย</span>
+                    </button>
+                    <button onclick="showScreen('screen-adl')" class="btn-bounce bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 rounded-2xl text-2xl shadow-[0_6px_0_#1d4ed8] border-2 border-white flex flex-col items-center">
+                        <span>🏠 หมวดกิจวัตร (ADL)</span>
+                        <span class="text-sm font-normal text-blue-100">ฝึกทักษะการใช้ชีวิต 8 โหมด</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== ADL MENU ==================== -->
+        <div id="screen-adl" class="screen bg-blue-50 items-center justify-center p-2 md:p-4">
+            <div class="glass-panel p-4 md:p-8 max-w-5xl w-full flex flex-col h-[95vh] border-t-8 border-t-blue-500">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-2xl md:text-3xl font-extrabold text-blue-700">หมวดฝึกกิจวัตรประจำวัน (ADL)</h2>
+                    <button onclick="showScreen('screen-menu')" class="bg-gray-200 hover:bg-gray-300 font-bold py-2 px-4 rounded-lg">❌ ปิด</button>
+                </div>
+                
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 overflow-y-auto flex-1 p-2">
+                    <button onclick="startGame('feeding')" class="bg-white p-4 rounded-xl shadow border-2 border-orange-200 hover:border-orange-500 text-left flex flex-col gap-1 transition-all">
+                        <span class="text-4xl">🍽️</span><span class="font-bold text-lg">1. รับประทานอาหาร</span>
+                        <span class="text-xs text-green-600 font-bold">กินของมีประโยชน์ ลดของหวาน!</span>
+                    </button>
+                    <button onclick="startGame('bathing')" class="bg-white p-4 rounded-xl shadow border-2 border-cyan-200 hover:border-cyan-500 text-left flex flex-col gap-1 transition-all">
+                        <span class="text-4xl">🚿</span><span class="font-bold text-lg">2. การอาบน้ำ</span>
+                        <span class="text-xs text-blue-600 font-bold">ถูตัว แขน ขา หน้า ให้สะอาด!</span>
+                    </button>
+                    <button onclick="startGame('grooming')" class="bg-yellow-50 p-4 rounded-xl shadow border-2 border-yellow-400 hover:border-yellow-600 text-left flex flex-col gap-1 transition-all">
+                        <span class="text-4xl">🪥</span><span class="font-bold text-lg text-yellow-800">3. แปรงฟัน</span>
+                        <span class="text-xs text-gray-700">บีบยา -> บ้วนน้ำ -> แปรง -> เช็ดปาก</span>
+                    </button>
+                    <button onclick="startGame('toilet')" class="bg-white p-4 rounded-xl shadow border-2 border-yellow-200 hover:border-yellow-500 text-left flex flex-col gap-1 transition-all">
+                        <span class="text-4xl">🚽</span><span class="font-bold text-lg">4. การใช้ห้องน้ำ</span>
+                        <span class="text-xs text-gray-500">ฝึกย่อตัว (Squat) นั่งชักโครก</span>
+                    </button>
+                    <button onclick="startGame('dressing')" class="bg-white p-4 rounded-xl shadow border-2 border-purple-200 hover:border-purple-500 text-left flex flex-col gap-1 transition-all">
+                        <span class="text-4xl">👕</span><span class="font-bold text-lg">5. การแต่งกาย</span>
+                        <span class="text-xs text-purple-600 font-bold">สวมหัว -> กางแขน -> ดึงชายเสื้อ</span>
+                    </button>
+                    <button onclick="startGame('transfer')" class="bg-white p-4 rounded-xl shadow border-2 border-indigo-200 hover:border-indigo-500 text-left flex flex-col gap-1 transition-all">
+                        <span class="text-4xl">🪑</span><span class="font-bold text-lg">6. การเคลื่อนย้าย</span>
+                        <span class="text-xs text-gray-500">ขยับตัวสลับซ้าย-ขวา</span>
+                    </button>
+                    <button onclick="startGame('mobility')" class="bg-white p-4 rounded-xl shadow border-2 border-green-200 hover:border-green-500 text-left flex flex-col gap-1 transition-all">
+                        <span class="text-4xl">🚶</span><span class="font-bold text-lg">7. การเดิน/ทรงตัว</span>
+                        <span class="text-xs text-gray-500">ย่ำเท้าอยู่กับที่ (ยกเข่า)</span>
+                    </button>
+                    <button onclick="startGame('math')" class="bg-gradient-to-r from-purple-100 to-blue-100 p-4 rounded-xl shadow border-2 border-purple-400 hover:border-purple-600 text-left flex flex-col gap-1 transition-all">
+                        <span class="text-4xl">🧠</span><span class="font-bold text-lg text-purple-800">8. คณิตพารวย</span>
+                        <span class="text-xs text-gray-600">ขยับตัวเลือกคำตอบที่ถูกต้อง</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== AI GAME SCREEN ==================== -->
+        <div id="screen-game-ai" class="screen bg-gray-900">
+            <div id="video-container">
+                <div id="loading-model" class="absolute text-white font-bold text-2xl z-20 flex flex-col items-center gap-4">
+                    <svg class="animate-spin h-10 w-10 text-green-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                    กำลังเชื่อมต่อกล้อง AI...
+                </div>
+                
+                <video id="webcam" autoplay playsinline></video>
+                <canvas id="output_canvas"></canvas>
+                
+                <div class="hud-layer">
+                    <div class="flex justify-between items-start gap-2">
+                        <div class="glass-panel px-4 py-2 text-center min-w-[100px]">
+                            <div class="text-xs text-gray-500 font-bold uppercase">คะแนน</div>
+                            <div id="ui-score" class="text-3xl font-extrabold text-blue-600">0</div>
+                        </div>
+                        
+                        <div id="instruction-box" class="glass-panel px-4 py-2 flex-1 text-center bg-yellow-100 border-yellow-400">
+                            <h2 id="ui-instruction-title" class="text-xl font-bold text-gray-800">คำสั่ง</h2>
+                            <p id="ui-instruction-desc" class="text-base font-bold text-blue-700">รายละเอียด</p>
+                            <!-- Progress Bar -->
+                            <div class="w-full bg-gray-200 rounded-full h-4 mt-2 overflow-hidden relative">
+                                <div id="pose-progress" class="bg-green-500 h-4 w-0 transition-all duration-200"></div>
+                            </div>
+                        </div>
+
+                        <div class="glass-panel px-4 py-2 text-center min-w-[100px]">
+                            <div class="text-xs text-gray-500 font-bold uppercase">เวลา</div>
+                            <div id="ui-time-ai" class="text-3xl font-extrabold text-red-500">60</div>
+                        </div>
+                    </div>
+
+                    <div class="flex justify-end relative" id="floating-container">
+                        <button onclick="endGameEarly()" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-6 rounded-lg border-2 border-white pointer-events-auto">
+                            ⏹ เลิกเล่น
+                        </button>
+                    </div>
+                </div>
+
+                <div id="effect-correct" class="effect-text">✅ เยี่ยมมาก!</div>
+            </div>
+        </div>
+
+        <!-- ==================== GAME OVER ==================== -->
+        <div id="screen-gameover" class="screen bg-green-50 items-center justify-center p-4">
+            <div class="glass-panel p-8 text-center max-w-md w-full">
+                <h1 class="text-4xl font-extrabold text-green-600 mb-2">สิ้นสุดการฝึก!</h1>
+                
+                <div class="bg-white p-6 rounded-xl border-2 border-green-200 my-6 shadow-sm">
+                    <p class="text-gray-500 font-bold mb-1">คะแนนรวมของคุณ</p>
+                    <p id="res-score" class="text-6xl font-black text-blue-600">0</p>
+                </div>
+
+                <button onclick="showScreen('screen-menu')" class="btn-bounce w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 rounded-xl text-xl shadow-[0_4px_0_#1d4ed8]">
+                    🏠 กลับหน้าหลัก
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        /* --- Audio Engine (Web Audio API) --- */
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playTone(freq, type, dur, vol=0.1) {
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type; osc.frequency.value = freq;
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+            osc.start(); osc.stop(audioCtx.currentTime + dur);
+        }
+
+        // Sound Effects
+        function soundSuccess() { playTone(523.25, 'sine', 0.1, 0.2); setTimeout(() => playTone(659.25, 'sine', 0.2, 0.2), 100); }
+        function soundCheer() { playTone(440, 'triangle', 0.2, 0.1); setTimeout(() => playTone(554, 'triangle', 0.2, 0.1), 100); setTimeout(() => playTone(659, 'triangle', 0.4, 0.1), 200); }
+        function soundError() { playTone(200, 'sawtooth', 0.3, 0.2); setTimeout(() => playTone(150, 'sawtooth', 0.4, 0.2), 150); }
+        function soundPop() { playTone(800, 'sine', 0.05, 0.1); }
+        function soundScrub() {
+            if(Math.random() > 0.3) return; 
+            playTone(100 + Math.random()*100, 'square', 0.05, 0.05); 
+        }
+
+        /* --- Global State --- */
+        let state = {
+            activeScreen: 'screen-menu',
+            mode: '', 
+            score: 0,
+            time: 60,
+            timerId: null,
+            cameraActive: false,
+            gameData: {} 
+        };
+
+        const canvasElement = document.getElementById('output_canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        let poseModel = null;
+        let camera = null;
+        let isModelLoaded = false;
+
+        /* --- UI Logic --- */
+        function showScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            state.activeScreen = id;
+        }
+
+        function createFloatingText(text, isPositive, x, y) {
+            const el = document.createElement('div');
+            el.className = `floating-pts ${isPositive ? 'text-green-400' : 'text-red-500'}`;
+            el.innerText = text;
+            el.style.left = `${x * 100}%`;
+            el.style.top = `${y * 100}%`;
+            document.getElementById('video-container').appendChild(el);
+            setTimeout(() => el.remove(), 1000);
+        }
+
+        /* --- AI Games Engine --- */
+        async function startGame(mode) {
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+            
+            state.mode = mode;
+            state.score = 0;
+            state.time = 90; // ให้เวลา 90 วินาทีสำหรับเกมที่มีหลายขั้นตอน
+            
+            setupGameModeData(mode);
+
+            showScreen('screen-game-ai');
+            document.getElementById('ui-score').innerText = '0';
+            document.getElementById('loading-model').style.display = 'flex';
+            
+            if(!isModelLoaded) await initAI();
+            else document.getElementById('loading-model').style.display = 'none';
+
+            state.cameraActive = true;
+            startTimer('ui-time-ai');
+        }
+
+        function setupGameModeData(mode) {
+            const title = document.getElementById('ui-instruction-title');
+            const desc = document.getElementById('ui-instruction-desc');
+            const prog = document.getElementById('pose-progress');
+            prog.style.width = '0%';
+
+            switch(mode) {
+                case 'pnf':
+                    title.innerText = '🔴 ท่าชักดาบ'; desc.innerText = 'จับหูฝั่งตรงข้าม -> เหยียดแขนลง';
+                    state.gameData = { step: 0, poseId: 1 }; break;
+                
+                case 'feeding':
+                    title.innerText = '🍽️ รับประทานอาหาร'; 
+                    desc.innerText = 'หยิบอาหารเข้าปาก (สีเขียว +10, สีแดง -10)';
+                    state.gameData = { foods: [] }; break;
+                
+                // --- GROOMING (STEP-BY-STEP) ---
+                case 'grooming':
+                    title.innerText = '🪥 อาบน้ำ แปรงฟัน (5 ขั้นตอน)'; 
+                    desc.innerText = '1. เอามือแตะที่หลอดยาสีฟันเพื่อบีบ';
+                    state.gameData = { step: 1, holdTime: 0, motion: 0, lastX: 0, hasItem: null }; 
+                    break;
+                
+                case 'bathing':
+                    title.innerText = '🚿 อาบน้ำฟอกสบู่'; 
+                    desc.innerText = 'ใช้มือถูฟองสบู่ตามร่างกาย (หน้า, แขน, ขา, ลำตัว)';
+                    state.gameData = {
+                        targets: [
+                            { id: 'face', name: 'หน้า', dirt: 100 },
+                            { id: 'chest', name: 'ลำตัว', dirt: 100 },
+                            { id: 'armL', name: 'แขนซ้าย', dirt: 100 },
+                            { id: 'armR', name: 'แขนขวา', dirt: 100 },
+                            { id: 'legL', name: 'ขาซ้าย', dirt: 100 },
+                            { id: 'legR', name: 'ขาขวา', dirt: 100 }
+                        ]
+                    };
+                    break;
+
+                case 'dressing':
+                    title.innerText = '👕 ใส่เสื้อ (ขั้นที่ 1/3)'; 
+                    desc.innerText = 'ยกมือทั้งสองข้างจับเสื้อเหนือศีรษะ (สวมหัว)';
+                    state.gameData = { step: 1 }; break;
+                
+                case 'toilet':
+                    title.innerText = '🚽 นั่งชักโครก'; desc.innerText = 'ย่อตัวลง (Squat) ให้สะโพกต่ำลง';
+                    state.gameData = { holdTime: 0 }; break;
+                
+                case 'transfer':
+                    title.innerText = '🪑 ย้ายที่นั่ง'; desc.innerText = 'เดินขยับตัวไปฝั่ง ซ้าย และ ขวา สลับกัน';
+                    state.gameData = { target: 'left' }; break;
+                
+                case 'mobility':
+                    title.innerText = '🚶 ย่ำเท้า'; desc.innerText = 'ยกเข่าสูงสลับซ้าย-ขวา ให้อยู่กับที่';
+                    state.gameData = { lastLegUp: null, steps: 0 }; break;
+                
+                case 'math':
+                    generateMathQuestion(); break;
+            }
+        }
+
+        function generateMathQuestion() {
+            const a = Math.floor(Math.random() * 5) + 1;
+            const b = Math.floor(Math.random() * 5) + 1;
+            const ans = a + b;
+            const wrongAns = ans + (Math.random() > 0.5 ? 1 : -1);
+            const ansLeft = Math.random() > 0.5;
+            
+            document.getElementById('ui-instruction-title').innerText = `🧠 ${a} + ${b} = ?`;
+            document.getElementById('ui-instruction-desc').innerText = 'เดินไปฝั่งคำตอบที่ถูกต้อง';
+            
+            state.gameData = { ans: ans, leftVal: ansLeft ? ans : wrongAns, rightVal: ansLeft ? wrongAns : ans, correctSide: ansLeft ? 'left' : 'right', holdTime: 0 };
+        }
+
+        /* --- Timer --- */
+        function startTimer(elementId) {
+            if(state.timerId) clearInterval(state.timerId);
+            document.getElementById(elementId).innerText = state.time;
+            state.timerId = setInterval(() => {
+                state.time--;
+                document.getElementById(elementId).innerText = state.time;
+                if(state.mode === 'feeding' && state.time % 2 === 0) spawnFood(); 
+                if(state.time <= 0) endGame();
+            }, 1000);
+        }
+
+        function endGameEarly() { endGame(); }
+
+        function endGame() {
+            clearInterval(state.timerId);
+            state.cameraActive = false; 
+            document.getElementById('res-score').innerText = state.score;
+            showScreen('screen-gameover');
+            soundSuccess();
+        }
+
+        function triggerSuccess(points = 10, msg = '✅ เยี่ยมมาก!', isGood = true) {
+            state.score += points;
+            document.getElementById('ui-score').innerText = state.score;
+            
+            const fx = document.getElementById('effect-correct');
+            fx.innerText = msg;
+            fx.className = `effect-text effect-active ${!isGood ? 'effect-bad' : ''}`;
+            
+            if(isGood) soundSuccess(); else soundError();
+            
+            setTimeout(() => fx.classList.remove('effect-active'), 1200); 
+        }
+
+        /* --- MediaPipe Logic --- */
+        async function initAI() {
+            poseModel = new Pose({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`});
+            poseModel.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.5 });
+            poseModel.onResults(onPoseResults);
+
+            camera = new Camera(document.getElementById('webcam'), {
+                onFrame: async () => { if(state.cameraActive && state.activeScreen === 'screen-game-ai') await poseModel.send({image: document.getElementById('webcam')}); },
+                width: 1280, height: 720
+            });
+            await camera.start();
+            isModelLoaded = true;
+            document.getElementById('loading-model').style.display = 'none';
+        }
+
+        function onPoseResults(results) {
+            if(!state.cameraActive) return;
+            canvasElement.width = 1280; canvasElement.height = 720;
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+            if (results.poseLandmarks) {
+                drawConnectors(canvasCtx, results.poseLandmarks, POSE_CONNECTIONS, {color: 'rgba(255,255,255,0.4)', lineWidth: 4});
+                drawLandmarks(canvasCtx, results.poseLandmarks, {color: '#3b82f6', lineWidth: 2, radius: 4});
+                
+                processAILogic(results.poseLandmarks);
+            }
+        }
+
+        const dist = (a, b) => Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2));
+
+        function getBodyPart(l, id) {
+            if(id === 'face') return l[0]; 
+            if(id === 'armL') return l[13]; 
+            if(id === 'armR') return l[14]; 
+            if(id === 'legL') return l[25]; 
+            if(id === 'legR') return l[26]; 
+            if(id === 'chest' && l[11] && l[12] && l[23] && l[24]) {
+                return { x: (l[11].x+l[12].x+l[23].x+l[24].x)/4, y: (l[11].y+l[12].y+l[23].y+l[24].y)/4 };
+            }
+            return null;
+        }
+
+        /* --- Helper: วาด Emoji ให้ไม่กลับด้านบน Canvas --- */
+        function drawProp(emoji, nx, ny, size = 100) {
+            const w = canvasElement.width; const h = canvasElement.height;
+            canvasCtx.save();
+            canvasCtx.translate(nx * w, ny * h); // เลื่อนจุดไปที่ต้องการ
+            canvasCtx.scale(-1, 1); // พลิกกลับ (เพราะ Canvas ถูกพลิกด้วย CSS scaleX(-1))
+            canvasCtx.font = `${size}px Arial`;
+            canvasCtx.textAlign = "center";
+            canvasCtx.textBaseline = "middle";
+            canvasCtx.fillText(emoji, 0, 0); // วาดที่ 0,0 ของ context ที่เลื่อนมาแล้ว
+            canvasCtx.restore();
+        }
+
+        function processAILogic(l) {
+            const prog = document.getElementById('pose-progress');
+            const w = canvasElement.width; const h = canvasElement.height;
+            const wristL = l[15]; const wristR = l[16];
+            const mouth = l[9]; 
+            const nose = l[0];
+            const hipL = l[23]; const hipR = l[24];
+            const kneeL = l[25]; const kneeR = l[26];
+
+            // เลือกมือข้างที่ขยับหรืออยู่ใกล้กล้องที่สุด
+            let actHand = wristR;
+            if (wristL && (!wristR || wristL.z < wristR.z)) actHand = wristL;
+
+            switch(state.mode) {
+                
+                // ==========================================
+                // 3. GROOMING (แปรงฟัน 5 ขั้นตอน)
+                // ==========================================
+                case 'grooming':
+                    const props = {
+                        toothpaste: {x: 0.25, y: 0.4, emoji: '🧴'},
+                        cup: {x: 0.75, y: 0.4, emoji: '🥛'},
+                        towel: {x: 0.25, y: 0.7, emoji: '🧻'}
+                    };
+
+                    if(state.gameData.step === 1) {
+                        // 1. บีบยาสีฟัน
+                        document.getElementById('ui-instruction-desc').innerText = "1. เอามือแตะที่หลอดยาสีฟันค้างไว้ เพื่อบีบยา";
+                        drawProp(props.toothpaste.emoji, props.toothpaste.x, props.toothpaste.y);
+                        
+                        if(actHand && dist(actHand, props.toothpaste) < 0.15) {
+                            state.gameData.holdTime += 2; // เพิ่มทีละนิด
+                        } else { state.gameData.holdTime = 0; }
+                        
+                        prog.style.width = `${state.gameData.holdTime}%`;
+                        if(state.gameData.holdTime >= 100) {
+                            triggerSuccess(5, 'บีบยาสีฟันเรียบร้อย! +5');
+                            state.gameData.step = 2; state.gameData.holdTime = 0;
+                        }
+                    }
+                    else if(state.gameData.step === 2 || state.gameData.step === 4) {
+                        // 2 และ 4. หยิบแก้วบ้วนน้ำ
+                        document.getElementById('ui-instruction-desc').innerText = `${state.gameData.step}. เอามือจับแก้วน้ำ แล้วลากมาที่ปากเพื่อบ้วน`;
+                        
+                        if(!state.gameData.hasItem) {
+                            drawProp(props.cup.emoji, props.cup.x, props.cup.y);
+                            if(actHand && dist(actHand, props.cup) < 0.15) {
+                                state.gameData.hasItem = 'cup'; soundPop();
+                            }
+                        } else {
+                            // แก้วน้ำติดมือ
+                            if(actHand) drawProp('🥛', actHand.x, actHand.y, 80);
+                            
+                            if(actHand && mouth && dist(actHand, mouth) < 0.15) {
+                                state.gameData.holdTime += 3;
+                            } else { state.gameData.holdTime = 0; }
+                            
+                            prog.style.width = `${state.gameData.holdTime}%`;
+                            if(state.gameData.holdTime >= 100) {
+                                triggerSuccess(5, 'บ้วนน้ำเรียบร้อย! +5');
+                                state.gameData.step++; state.gameData.holdTime = 0; state.gameData.hasItem = null;
+                            }
+                        }
+                    }
+                    else if(state.gameData.step === 3) {
+                        // 3. แปรงฟัน (ถูไปมา)
+                        document.getElementById('ui-instruction-desc').innerText = "3. ขยับแปรงสีฟันถูไปมาที่บริเวณปาก 👄";
+                        if(actHand) drawProp('🪥', actHand.x, actHand.y, 100);
+                        
+                        if(actHand && mouth && dist(actHand, mouth) < 0.2) {
+                            let move = Math.abs(actHand.x - state.gameData.lastX);
+                            if(move > 0.01) { state.gameData.motion += 2; soundScrub(); }
+                            state.gameData.lastX = actHand.x;
+                        }
+                        prog.style.width = `${Math.min(100, state.gameData.motion)}%`;
+                        if(state.gameData.motion >= 100) {
+                            triggerSuccess(5, 'ฟันสะอาดแล้ว! +5');
+                            state.gameData.step = 4; state.gameData.motion = 0;
+                        }
+                    }
+                    else if(state.gameData.step === 5) {
+                        // 5. เช็ดปาก
+                        document.getElementById('ui-instruction-desc').innerText = "5. เอามือแตะผ้าขนหนู แล้วลากมาเช็ดปาก";
+                        
+                        if(!state.gameData.hasItem) {
+                            drawProp(props.towel.emoji, props.towel.x, props.towel.y);
+                            if(actHand && dist(actHand, props.towel) < 0.15) {
+                                state.gameData.hasItem = 'towel'; soundPop();
+                            }
+                        } else {
+                            if(actHand) drawProp('🧻', actHand.x, actHand.y, 80);
+                            
+                            if(actHand && mouth && dist(actHand, mouth) < 0.2) {
+                                let move = Math.abs(actHand.x - state.gameData.lastX);
+                                if(move > 0.01) { state.gameData.motion += 4; soundScrub(); }
+                                state.gameData.lastX = actHand.x;
+                            }
+                            prog.style.width = `${Math.min(100, state.gameData.motion)}%`;
+                            if(state.gameData.motion >= 100) {
+                                state.gameData.step = 6;
+                                soundCheer();
+                                triggerSuccess(5, '🎉 เก่งมากค่ะ หนูทำได้! 🎉');
+                                setTimeout(() => endGame(), 3000); // จบเกมหลังข้อความแสดง
+                            }
+                        }
+                    }
+                    else if(state.gameData.step === 6) {
+                        document.getElementById('ui-instruction-desc').innerText = "ยอดเยี่ยม! ภารกิจสำเร็จ (ระบบกำลังกลับหน้าหลัก)";
+                    }
+                    break;
+
+                // ==========================================
+                // Other Modes below
+                // ==========================================
+                case 'feeding':
+                    state.gameData.foods.forEach((f, i) => {
+                        if(f.state === 'falling') {
+                            f.y += 0.008; 
+                            if(wristL && dist(f, wristL) < 0.1) { f.state = 'grab_l'; soundPop(); }
+                            else if(wristR && dist(f, wristR) < 0.1) { f.state = 'grab_r'; soundPop(); }
+                        } else {
+                            if(f.state === 'grab_l' && wristL) { f.x = wristL.x; f.y = wristL.y; }
+                            if(f.state === 'grab_r' && wristR) { f.x = wristR.x; f.y = wristR.y; }
+                            
+                            if(mouth && dist(f, mouth) < 0.1) {
+                                state.gameData.foods.splice(i, 1);
+                                if(f.type === 'good') {
+                                    triggerSuccess(10, `+10 ${f.emoji}`);
+                                    createFloatingText('+10', true, mouth.x, mouth.y);
+                                } else {
+                                    triggerSuccess(-10, `❌ -10 ${f.emoji}`, false);
+                                    createFloatingText('-10', false, mouth.x, mouth.y);
+                                }
+                            }
+                        }
+                        
+                        drawProp(f.emoji, f.x, f.y, 80);
+                        if(f.y > 1) state.gameData.foods.splice(i, 1);
+                    });
+                    break;
+
+                case 'bathing':
+                    let allClean = true;
+                    let scrubbed = false;
+                    
+                    state.gameData.targets.forEach(t => {
+                        if(t.dirt > 0) {
+                            allClean = false;
+                            let bp = getBodyPart(l, t.id);
+                            if(bp) {
+                                canvasCtx.fillStyle = `rgba(150, 200, 255, ${t.dirt/100})`;
+                                canvasCtx.beginPath();
+                                canvasCtx.arc(bp.x * w, bp.y * h, (t.dirt/100) * 80 + 20, 0, 2*Math.PI);
+                                canvasCtx.fill();
+                                
+                                let distL = wristL ? dist(wristL, bp) : 1;
+                                let distR = wristR ? dist(wristR, bp) : 1;
+                                
+                                if(distL < 0.15 || distR < 0.15) {
+                                    t.dirt = Math.max(0, t.dirt - 3);
+                                    scrubbed = true;
+                                }
+                            }
+                        }
+                    });
+                    
+                    if(scrubbed) soundScrub();
+                    
+                    let totalDirt = state.gameData.targets.reduce((sum, t) => sum + t.dirt, 0);
+                    let maxDirt = state.gameData.targets.length * 100;
+                    prog.style.width = `${100 - (totalDirt/maxDirt)*100}%`;
+                    
+                    if(allClean) {
+                        triggerSuccess(50, '✨ สะอาดเอี่ยม!');
+                        state.gameData.targets.forEach(t => t.dirt = 100);
+                    }
+                    break;
+
+                case 'dressing':
+                    const title = document.getElementById('ui-instruction-title');
+                    const desc = document.getElementById('ui-instruction-desc');
+                    
+                    if(state.gameData.step === 1) {
+                        if(wristL && wristR && nose) {
+                            if(wristL.y < nose.y + 0.1 && wristR.y < nose.y + 0.1 && dist(wristL, wristR) < 0.4) {
+                                state.gameData.step = 2;
+                                title.innerText = '👕 ใส่เสื้อ (ขั้นที่ 2/3)';
+                                desc.innerText = 'กางแขนออกกว้างๆ (สวมแขนเสื้อ)';
+                                prog.style.width = '33%';
+                                soundPop();
+                            }
+                        }
+                    } 
+                    else if(state.gameData.step === 2) {
+                        if(wristL && wristR) {
+                            if(Math.abs(wristL.x - wristR.x) > 0.5) {
+                                state.gameData.step = 3;
+                                title.innerText = '👕 ใส่เสื้อ (ขั้นที่ 3/3)';
+                                desc.innerText = 'ดึงมือทั้งสองข้างลงมาที่เอว (จัดเสื้อให้เรียบร้อย)';
+                                prog.style.width = '66%';
+                                soundPop();
+                            }
+                        }
+                    }
+                    else if(state.gameData.step === 3) {
+                        if(wristL && wristR && hipL && hipR) {
+                            if(dist(wristL, hipL) < 0.25 && dist(wristR, hipR) < 0.25) {
+                                state.gameData.step = 1;
+                                title.innerText = '👕 ใส่เสื้อ (ขั้นที่ 1/3)';
+                                desc.innerText = 'ยกมือทั้งสองข้างจับเสื้อเหนือศีรษะ (สวมหัว)';
+                                prog.style.width = '100%';
+                                triggerSuccess(30, '✅ แต่งตัวเสร็จเรียบร้อย!');
+                                setTimeout(()=> prog.style.width = '0%', 1000);
+                            }
+                        }
+                    }
+                    break;
+
+                case 'toilet':
+                    if(hipL && kneeL && hipR && kneeR) {
+                        let avgHipY = (hipL.y + hipR.y) / 2;
+                        let avgKneeY = (kneeL.y + kneeR.y) / 2;
+                        if(avgHipY > avgKneeY - 0.1) {
+                            state.gameData.holdTime += 2;
+                            canvasCtx.fillStyle = 'rgba(255,255,0,0.2)';
+                            canvasCtx.fillRect(0, avgHipY * h, w, h);
+                        } else {
+                            state.gameData.holdTime = Math.max(0, state.gameData.holdTime - 1);
+                        }
+                    }
+                    prog.style.width = `${Math.min(100, state.gameData.holdTime)}%`;
+                    if(state.gameData.holdTime >= 100) { state.gameData.holdTime = 0; triggerSuccess(15); }
+                    break;
+
+                case 'transfer':
+                    if(nose) {
+                        if(state.gameData.target === 'left' && nose.x < 0.3) {
+                            state.gameData.target = 'right';
+                            document.getElementById('ui-instruction-desc').innerText = 'เดินไปฝั่ง -> ขวา';
+                            triggerSuccess(10);
+                        } else if(state.gameData.target === 'right' && nose.x > 0.7) {
+                            state.gameData.target = 'left';
+                            document.getElementById('ui-instruction-desc').innerText = '<- เดินไปฝั่ง ซ้าย';
+                            triggerSuccess(10);
+                        }
+                        canvasCtx.fillStyle = state.gameData.target === 'left' ? 'rgba(0,255,0,0.2)' : 'rgba(255,0,0,0.1)';
+                        canvasCtx.fillRect(0, 0, w*0.3, h);
+                        canvasCtx.fillStyle = state.gameData.target === 'right' ? 'rgba(0,255,0,0.2)' : 'rgba(255,0,0,0.1)';
+                        canvasCtx.fillRect(w*0.7, 0, w*0.3, h);
+                    }
+                    break;
+
+                case 'mobility':
+                    if(kneeL && kneeR && hipL && hipR) {
+                        if(kneeL.y < hipL.y + 0.1 && state.gameData.lastLegUp !== 'L') {
+                            state.gameData.lastLegUp = 'L'; state.gameData.steps++; soundPop();
+                        }
+                        if(kneeR.y < hipR.y + 0.1 && state.gameData.lastLegUp !== 'R') {
+                            state.gameData.lastLegUp = 'R'; state.gameData.steps++; soundPop();
+                        }
+                        prog.style.width = `${(state.gameData.steps % 10)*10}%`;
+                        if(state.gameData.steps > 0 && state.gameData.steps % 10 === 0) {
+                            state.gameData.steps = 0; triggerSuccess(20);
+                        }
+                    }
+                    break;
+
+                case 'math':
+                    canvasCtx.fillStyle = 'rgba(255,255,255,0.9)';
+                    canvasCtx.fillRect(50, h/2 - 60, 120, 120);
+                    canvasCtx.fillRect(w - 170, h/2 - 60, 120, 120);
+                    canvasCtx.fillStyle = 'black'; 
+                    
+                    canvasCtx.save();
+                    canvasCtx.scale(-1, 1);
+                    canvasCtx.font = "bold 60px Arial";
+                    canvasCtx.fillText(state.gameData.leftVal, -140, h/2 + 20);
+                    canvasCtx.fillText(state.gameData.rightVal, -(w - 70), h/2 + 20);
+                    canvasCtx.restore();
+
+                    if(nose) {
+                        let selected = null;
+                        if(nose.x < 0.25) selected = 'left';
+                        if(nose.x > 0.75) selected = 'right';
+
+                        if(selected) {
+                            state.gameData.holdTime += 4;
+                            prog.style.width = `${state.gameData.holdTime}%`;
+                            if(state.gameData.holdTime >= 100) {
+                                if(selected === state.gameData.correctSide) {
+                                    triggerSuccess(20, '✅ ถูกต้อง!');
+                                } else {
+                                    triggerSuccess(-10, '❌ ผิดฝั่ง!', false);
+                                }
+                                generateMathQuestion();
+                            }
+                        } else {
+                            state.gameData.holdTime = 0;
+                            prog.style.width = `0%`;
+                        }
+                    }
+                    break;
+                    
+                case 'pnf':
+                    if(state.gameData.step === 0) {
+                        if(wristR && l[7] && dist(wristR, l[7]) < 0.15) { 
+                            state.gameData.step = 1; prog.style.width = '50%'; soundPop(); 
+                        }
+                    } else if (state.gameData.step === 1) {
+                        if(wristR && hipR && wristR.y > hipR.y && wristR.x < hipR.x - 0.1) {
+                            state.gameData.step = 0; prog.style.width = '0%'; triggerSuccess(10);
+                        }
+                    }
+                    break;
+            }
+        }
+
+        function spawnFood() {
+            const foods = [
+                { e: '🍎', t: 'good' }, { e: '🍌', t: 'good' }, { e: '🥦', t: 'good' }, 
+                { e: '🥕', t: 'good' }, { e: '🥚', t: 'good' }, { e: '🥛', t: 'good' },
+                { e: '🍕', t: 'bad' }, { e: '🍔', t: 'bad' }, { e: '🍬', t: 'bad' }, 
+                { e: '🥤', t: 'bad' }, { e: '🍰', t: 'bad' }, { e: '🍩', t: 'bad' }
+            ];
+            let pick = foods[Math.floor(Math.random() * foods.length)];
+            
+            state.gameData.foods.push({
+                x: 0.2 + Math.random() * 0.6, 
+                y: 0,
+                emoji: pick.e,
+                type: pick.t,
+                state: 'falling'
+            });
+        }
+
+    </script>
+</body>
+</html>
